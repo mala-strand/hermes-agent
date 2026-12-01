@@ -4201,6 +4201,7 @@ export interface Translations extends NoticeTranslations {
     gatewayDisconnected: string
     reconnect: string
     sudoSendFailed: string
+    sudoRequestClosed: string
     secretSendFailed: string
     sudoTitle: string
     sudoDesc: string
