@@ -347,7 +347,19 @@ _CONTEXT_OVERFLOW_PATTERNS = (
 # Invalid-key rejections some providers return as HTTP 400 instead of 401: xAI's generic
 # ``invalid-argument`` ("Incorrect API key provided"), Google's ``INVALID_ARGUMENT`` with
 # ``details[].reason == API_KEY_INVALID`` ("API key not valid") (opencode#52112, #51950).
-_400_AUTH_PATTERNS = ("incorrect api key provided", "api key not valid", "api_key_invalid")
+_400_AUTH_PATTERNS = (
+    "incorrect api key provided", "api key not valid", "api_key_invalid",
+    # LiteLLM proxy without a database: a virtual key it cannot look up, or no key at all (#150575).
+    "no connected db", "no api key passed in",
+)
+# Google's machine-readable ErrorInfo reason; the human message can be a bare "Bad Request" (#150942).
+_400_AUTH_ERROR_INFO_REASONS = frozenset({"API_KEY_INVALID"})
+
+
+def _error_info_reasons(body: Any) -> set[str]:
+    """``reason`` of every ``google.rpc.ErrorInfo``-shaped entry in ``error.details``."""
+    details = _error_obj(body).get("details")
+    return {str(d.get("reason")) for d in details if isinstance(d, dict)} if isinstance(details, list) else set()
 
 # Last entry: OpenRouter 404 when no endpoint supports tool calling —
 # model_not_found triggers fallback instead of burning retries (#58446).
@@ -1455,7 +1467,7 @@ def _classify_400(c: _Ctx) -> Verdict:
     # Invalid API key reported as 400 (xAI ``invalid-argument``, Google ``INVALID_ARGUMENT`` +
     # ``API_KEY_INVALID``): the credential is bad, so rotate/fall back as a 401 would. Must precede
     # request-validation and the generic format_error tail, which neither rotate the pool nor name the key.
-    if any(p in msg for p in _400_AUTH_PATTERNS):
+    if any(p in msg for p in _400_AUTH_PATTERNS) or _error_info_reasons(c.body) & _400_AUTH_ERROR_INFO_REASONS:
         return _V_AUTH_ROTATE
     # Before overflow: GPT-5's "Unsupported parameter: 'max_tokens'" contains it.
     if any(p in msg for p in _400_VALIDATION_PATTERNS) or code in _400_VALIDATION_CODES:
